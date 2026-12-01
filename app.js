@@ -3,6 +3,20 @@ const input = document.querySelector('#message');
 const counter = document.querySelector('#counter');
 const result = document.querySelector('#result');
 
+const sounds = typeof Audio !== 'undefined'
+  ? {
+      ok: new Audio('./sound/succes.mp3'),
+      bad: new Audio('./sound/error.mp3'),
+    }
+  : null;
+
+function playSound(status) {
+  if (!sounds) return;
+  const audio = status === 'ok' ? sounds.ok : sounds.bad;
+  audio.currentTime = 0;
+  audio.play().catch(() => {});
+}
+
 // Границы слов по буквам/цифрам: обычный \b не работает с кириллицей.
 const word = (body) => new RegExp(`(^|[^\\p{L}\\p{N}])(${body})(?![\\p{L}\\p{N}])`, 'u');
 
@@ -181,6 +195,7 @@ function render({ status }) {
     <p class="result__summary">${verdict.summary}</p>
   `;
   result.hidden = false;
+  playSound(status);
 }
 
 function autoResize() {
