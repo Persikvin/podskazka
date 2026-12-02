@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Google_wav — панель стримера: проверка сообщения и колесо мута." />
+    <title>Google_wav — стример</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="streamer.css" />
+    <script src="checker.js" defer></script>
+    <script src="streamer.js" defer></script>
+  </head>
+  <body>
+    <div class="page">
+      <header class="top-links">
+        <a class="footer__link" href="index.html">← Google_wav</a>
+        <span>панель стримера</span>
+      </header>
+
+      <main class="main streamer-main">
+        <p class="eyebrow">andrusha_wav / модерация</p>
+        <h1 class="streamer-title">Насколько <em>грешно</em>?</h1>
+        <p class="streamer-lead">Вставь сообщение зрителя — увидишь тяжесть нарушения и колесо мута.</p>
+
+        <form id="check-form" class="search" novalidate>
+          <label class="visually-hidden" for="message">Сообщение зрителя</label>
+          <div class="searchbar">
+            <span class="searchbar__icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" focusable="false">
+                <path fill="currentColor" d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+              </svg>
+            </span>
+            <textarea
+              id="message"
+              name="message"
+              rows="1"
+              maxlength="500"
+              placeholder="Вставь сообщение зрителя..."
+              autocomplete="off"
+              spellcheck="false"
+            ></textarea>
+            <span class="searchbar__count" id="counter">0/500</span>
+          </div>
+
+          <div class="actions">
+            <button class="btn" type="submit">Проверить</button>
+          </div>
+        </form>
+
+        <section id="verdict-card" class="verdict-card" hidden aria-live="polite">
+          <div class="verdict-card__head">
+            <span class="result__label">вердикт</span>
+            <span id="severity-badge" class="severity-badge"></span>
+          </div>
+          <p id="verdict-title" class="result__title"></p>
+          <p id="verdict-summary" class="result__summary"></p>
+
+          <div class="severity-meter" aria-hidden="true">
+            <div id="severity-fill" class="severity-meter__fill"></div>
+          </div>
+          <p id="severity-text" class="severity-text"></p>
+        </section>
+
+        <section id="roulette-card" class="roulette-card" hidden aria-live="polite">
+          <div class="roulette-card__head">
+            <span class="result__label">колесо мута</span>
+            <div class="spin-time">
+              <label for="spin-time">Крутить</label>
+              <select id="spin-time">
+                <option value="2">2 сек</option>
+                <option value="4" selected>4 сек</option>
+                <option value="7">7 сек</option>
+                <option value="10">10 сек</option>
+                <option value="custom">Своё</option>
+              </select>
+              <input
+                id="spin-custom"
+                class="spin-custom"
+                type="number"
+                min="1"
+                max="60"
+                step="1"
+                value="5"
+                aria-label="Своя длительность вращения в секундах"
+                hidden
+              />
+              <span id="spin-unit" class="spin-unit" hidden>сек</span>
+            </div>
+          </div>
+
+          <div class="wheel-wrap">
+            <div class="wheel-pointer" aria-hidden="true"></div>
+            <div id="wheel" class="wheel">
+              <canvas id="wheel-canvas" width="360" height="360" aria-hidden="true"></canvas>
+            </div>
+            <button id="spin-btn" class="wheel-btn" type="button">Крутить</button>
+          </div>
+
+          <p id="roulette-result" class="roulette-result"></p>
+          <div id="chances" class="chances"></div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer__row footer__row--split">
+          <span>Шансы зависят от тяжести нарушения</span>
+          <span>by Persikvin</span>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>
