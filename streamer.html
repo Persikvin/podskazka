@@ -6,9 +6,9 @@
     <meta name="description" content="Google_wav — панель стримера: проверка сообщения и колесо мута." />
     <title>Google_wav — стример</title>
     <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="streamer.css" />
+    <link rel="stylesheet" href="streamer.css?v=9" />
     <script src="checker.js" defer></script>
-    <script src="streamer.js" defer></script>
+    <script src="streamer.js?v=9" defer></script>
   </head>
   <body>
     <div class="page">
@@ -62,6 +62,7 @@
         </section>
 
         <section id="roulette-card" class="roulette-card" hidden aria-live="polite">
+          <div id="confetti" class="confetti" aria-hidden="true"></div>
           <div class="roulette-card__head">
             <span class="result__label">колесо мута</span>
             <div class="spin-time">

@@ -43,6 +43,10 @@
   background: rgba(48, 49, 52, 0.35);
 }
 
+.roulette-card {
+  position: relative;
+}
+
 .verdict-card__head,
 .roulette-card__head {
   display: flex;
@@ -140,7 +144,7 @@
   justify-content: center;
   align-items: center;
   margin: 22px auto 0;
-  width: 340px;
+  width: 380px;
   max-width: 100%;
   aspect-ratio: 1;
 }
@@ -162,9 +166,55 @@
   min-height: 280px;
 }
 
+.wheel.is-winner {
+  animation: wheel-glow 0.9s ease-out 2;
+}
+
+@keyframes wheel-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 6px 24px rgba(0, 0, 0, 0.35));
+  }
+  50% {
+    filter: drop-shadow(0 0 30px rgba(255, 255, 255, 0.55));
+  }
+}
+
+.confetti {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.confetti__piece {
+  position: absolute;
+  top: -18px;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: confetti-fall var(--dur, 2.6s) cubic-bezier(0.22, 0.61, 0.36, 1) var(--delay, 0s) forwards;
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translate3d(0, -20px, 0) rotate(0deg);
+    opacity: 1;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--drift, 0px), var(--fall, 600px), 0) rotate(var(--rot, 540deg));
+    opacity: 0;
+  }
+}
+
 .wheel-pointer {
   position: absolute;
-  top: -6px;
+  /* верх круга с учётом внутреннего отступа canvas под свечение */
+  top: calc(9% - 18px);
   left: 50%;
   z-index: 3;
   width: 0;
@@ -250,7 +300,7 @@
   .streamer-main { padding-top: 24px; }
   .streamer-lead { margin-bottom: 22px; }
   .verdict-card, .roulette-card { padding: 16px; border-radius: 14px; }
-  .wheel-wrap { width: 300px; }
+  .wheel-wrap { width: 320px; }
   .chances { grid-template-columns: 1fr; }
   .roulette-card__head { align-items: flex-start; flex-direction: column; }
 }

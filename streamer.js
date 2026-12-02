@@ -16,8 +16,20 @@ const spinCustom = document.querySelector('#spin-custom');
 const spinUnit = document.querySelector('#spin-unit');
 const wheel = document.querySelector('#wheel');
 const canvas = document.querySelector('#wheel-canvas');
+const confettiEl = document.querySelector('#confetti');
 
 const ctx = canvas.getContext('2d');
+
+const spinSound = typeof Audio !== 'undefined' ? new Audio('./sound/while.mp3') : null;
+const winSound = typeof Audio !== 'undefined' ? new Audio('./sound/win.mp3') : null;
+
+if (spinSound) {
+  spinSound.loop = true;
+  spinSound.volume = 0.55;
+}
+if (winSound) {
+  winSound.volume = 0.9;
+}
 
 const TIERS = [
   { id: '10m', label: '10 мин', minutes: 10, mild: 55, severe: 1, color: '#81c995' },
@@ -28,9 +40,16 @@ const TIERS = [
   { id: '1w',  label: '1 неделя', minutes: 10080, mild: 0, severe: 25, color: '#d93025' },
 ];
 
+const CONFETTI_COLORS = ['#81c995', '#fdd663', '#ffb74d', '#f28b82', '#ea4335', '#d93025', '#8ab4f8', '#c58af9', '#ffffff'];
+const WINNER_GROW = 1.5;
+const SPIN_TURNS_PER_SECOND = 1.2;
+
 let currentWeights = [];
 let spinning = false;
 let rotation = 0;
+let winnerFrame = null;
+let confettiTimer = null;
+let spinEaseParams = null;
 
 function autoResize() {
   input.style.height = 'auto';
@@ -43,6 +62,67 @@ function updateCounter() {
 
 function clamp(n, min, max) {
   return Math.max(min, Math.min(max, n));
+}
+
+function startSpinSound() {
+  if (!spinSound) return;
+  try {
+    spinSound.currentTime = 0;
+    spinSound.play().catch(() => {});
+  } catch {}
+}
+
+function stopSpinSound() {
+  if (!spinSound) return;
+  try {
+    spinSound.pause();
+    spinSound.currentTime = 0;
+  } catch {}
+}
+
+function playWinSound() {
+  if (!winSound) return;
+  try {
+    winSound.currentTime = 0;
+    winSound.play().catch(() => {});
+  } catch {}
+}
+
+function clearConfetti() {
+  if (confettiTimer) {
+    clearTimeout(confettiTimer);
+    confettiTimer = null;
+  }
+  if (confettiEl) confettiEl.innerHTML = '';
+}
+
+function launchConfetti() {
+  if (!confettiEl) return;
+  clearConfetti();
+
+  const fall = Math.max(320, rouletteCard.getBoundingClientRect().height + 40);
+  const count = window.matchMedia('(max-width: 600px)').matches ? 70 : 110;
+  const fragment = document.createDocumentFragment();
+
+  for (let i = 0; i < count; i += 1) {
+    const piece = document.createElement('span');
+    const size = 6 + Math.random() * 7;
+    piece.className = 'confetti__piece';
+    piece.style.left = `${Math.random() * 100}%`;
+    piece.style.width = `${size}px`;
+    piece.style.height = `${size * (Math.random() > 0.5 ? 1.7 : 1)}px`;
+    piece.style.background = CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)];
+    piece.style.borderRadius = Math.random() > 0.6 ? '50%' : '2px';
+    piece.style.setProperty('--drift', `${(Math.random() - 0.5) * 220}px`);
+    piece.style.setProperty('--rot', `${Math.random() * 1080 - 540}deg`);
+    piece.style.setProperty('--fall', `${fall}px`);
+    piece.style.setProperty('--dur', `${1.8 + Math.random() * 1.8}s`);
+    piece.style.setProperty('--delay', `${Math.random() * 0.5}s`);
+    fragment.appendChild(piece);
+  }
+
+  confettiEl.appendChild(fragment);
+  confettiTimer = setTimeout(clearConfetti, 4200);
 }
 
 function getWeights(severity) {
@@ -58,6 +138,39 @@ function currentSpinDuration() {
     return clamp(Number.isFinite(value) ? value : 4, 1, 60);
   }
   return Number(spinTime.value) || 4;
+}
+
+function prepareSpinEase(duration, turns) {
+  // Короткий ровный ход, длинное торможение на весь спин, затем ~2 секунды
+  // медленного доползания (~30°/с), чтобы было видно, как оно «добирает».
+  const crawlSeconds = Math.min(2, duration * 0.25);
+  const cruiseSeconds = duration * 0.15;
+  const brakeSeconds = Math.max(0, duration - cruiseSeconds - crawlSeconds);
+
+  const t1 = cruiseSeconds / duration;
+  const t2 = (cruiseSeconds + brakeSeconds) / duration;
+  const scale = (turns * 360) / duration; // градусов на единицу скорости
+  const vCrawl = 12 / scale;
+
+  const area = (t1 + t2) / 2;
+  const vFast = (1 - vCrawl * (1 - area)) / area;
+
+  spinEaseParams = { t1, t2, vFast, vCrawl };
+}
+
+function easeSpin(progress) {
+  const { t1, t2, vFast, vCrawl } = spinEaseParams;
+  if (progress <= t1) return progress * vFast;
+
+  const brakeSpan = t2 - t1;
+  if (progress <= t2) {
+    const x = progress - t1;
+    // Скорость линейно падает от vFast до vCrawl — позиция это интеграл.
+    return vFast * t1 + vFast * x + ((vCrawl - vFast) * x * x) / (2 * brakeSpan);
+  }
+
+  const atBrakeEnd = vFast * t1 + ((vFast + vCrawl) / 2) * brakeSpan;
+  return atBrakeEnd + vCrawl * (progress - t2);
 }
 
 function severityLabel(severity) {
@@ -84,9 +197,55 @@ function getDisplayWeights(weights) {
   return boosted.map((value) => (value / total) * 100);
 }
 
-function drawWheel(weights) {
+function computeLayout(display, winnerIndex, grow) {
+  const n = display.length;
+  const angles = display.map((pct) => (pct / 100) * Math.PI * 2);
+
+  let acc = -Math.PI / 2;
+  const baseStarts = [];
+  for (const angle of angles) {
+    baseStarts.push(acc);
+    acc += angle;
+  }
+
+  if (winnerIndex == null || grow <= 1.0001) {
+    return angles.map((angle, i) => ({
+      start: baseStarts[i],
+      angle,
+      winner: i === winnerIndex,
+    }));
+  }
+
+  // Победивший сектор расширяем, центр оставляем на месте под указателем,
+  // остальные сектора пропорционально сжимаем.
+  const center = baseStarts[winnerIndex] + angles[winnerIndex] / 2;
+  const newWinnerAngle = Math.min(angles[winnerIndex] * grow, Math.PI * 1.7);
+  const restBase = Math.PI * 2 - angles[winnerIndex] || 1;
+  const scale = (Math.PI * 2 - newWinnerAngle) / restBase;
+
+  const layout = new Array(n);
+  layout[winnerIndex] = {
+    start: center - newWinnerAngle / 2,
+    angle: newWinnerAngle,
+    winner: true,
+  };
+
+  let pos = center + newWinnerAngle / 2;
+  for (let k = 1; k < n; k += 1) {
+    const i = (winnerIndex + k) % n;
+    const angle = angles[i] * scale;
+    layout[i] = { start: pos, angle, winner: false };
+    pos += angle;
+  }
+
+  return layout;
+}
+
+function drawWheel(weights, { winnerIndex = null, grow = 1 } = {}) {
   const dpr = window.devicePixelRatio || 1;
-  const size = 360;
+  // Логический размер больше видимого круга: оставляем запас под свечение,
+  // иначе canvas обрезает его по краю.
+  const size = 400;
   canvas.width = size * dpr;
   canvas.height = size * dpr;
   canvas.style.width = `${size}px`;
@@ -97,41 +256,67 @@ function drawWheel(weights) {
 
   const cx = size / 2;
   const cy = size / 2;
-  const r = size / 2 - 4;
+  const r = size / 2 - 36;
   const display = getDisplayWeights(weights);
+  const layout = computeLayout(display, winnerIndex, grow);
 
-  let start = -Math.PI / 2;
-  display.forEach((pct, i) => {
-    const angle = (pct / 100) * Math.PI * 2;
-    const end = start + angle;
+  const drawSegment = (i) => {
+    const seg = layout[i];
     const tier = TIERS[i];
-
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, r, start, end);
+    ctx.arc(cx, cy, r, seg.start, seg.start + seg.angle);
     ctx.closePath();
     ctx.fillStyle = tier.color;
     ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.25)';
     ctx.lineWidth = 1;
     ctx.stroke();
+  };
 
-    // Подпись вдоль радиуса; на левой половине переворачиваем, чтобы читалась.
-    const mid = start + angle / 2;
+  layout.forEach((seg, i) => drawSegment(i));
+
+  // Победивший сектор подсвечиваем, не выходя за общий круг колеса.
+  if (winnerIndex != null) {
+    const seg = layout[winnerIndex];
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, seg.start, seg.start + seg.angle);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fill();
+    ctx.shadowColor = 'rgba(255,255,255,0.95)';
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const drawLabel = (i) => {
+    const seg = layout[i];
+    const tier = TIERS[i];
+    const mid = seg.start + seg.angle / 2;
     const normalized = ((mid % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     const flip = normalized > Math.PI / 2 && normalized < (Math.PI * 3) / 2;
+    const radius = r;
+
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(flip ? mid + Math.PI : mid);
     ctx.textAlign = flip ? 'left' : 'right';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(0,0,0,0.72)';
-    ctx.font = '600 13px Arial, sans-serif';
-    ctx.fillText(tier.label, flip ? -(r - 18) : r - 18, 0);
+    ctx.fillStyle = seg.winner ? 'rgba(0,0,0,0.9)' : 'rgba(0,0,0,0.72)';
+    ctx.font = seg.winner ? '700 15px Arial, sans-serif' : '600 13px Arial, sans-serif';
+    ctx.fillText(tier.label, flip ? -(radius - 18) : radius - 18, 0);
     ctx.restore();
+  };
 
-    start = end;
+  layout.forEach((seg, i) => {
+    if (!seg.winner) drawLabel(i);
   });
+  if (winnerIndex != null) drawLabel(winnerIndex);
 
   // Внутренний круг под кнопку
   ctx.beginPath();
@@ -140,6 +325,39 @@ function drawWheel(weights) {
   ctx.fill();
   ctx.strokeStyle = '#3c4043';
   ctx.stroke();
+}
+
+function cancelWinnerAnimation() {
+  if (winnerFrame) {
+    cancelAnimationFrame(winnerFrame);
+    winnerFrame = null;
+  }
+}
+
+function animateWinner(weights, winnerIndex) {
+  cancelWinnerAnimation();
+  const startTime = performance.now();
+  const duration = 700;
+
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    drawWheel(weights, { winnerIndex, grow: 1 + (WINNER_GROW - 1) * eased });
+    if (t < 1) {
+      winnerFrame = requestAnimationFrame(step);
+    } else {
+      winnerFrame = null;
+    }
+  };
+
+  winnerFrame = requestAnimationFrame(step);
+}
+
+function resetWheelEffects() {
+  cancelWinnerAnimation();
+  clearConfetti();
+  wheel.classList.remove('is-winner');
+  if (currentWeights.length) drawWheel(currentWeights);
 }
 
 function buildChances(weights) {
@@ -163,6 +381,10 @@ function spin() {
   spinBtn.disabled = true;
   rouletteResult.textContent = 'Крутим...';
   rouletteResult.className = 'roulette-result';
+  rouletteResult.style.removeProperty('--win-color');
+
+  resetWheelEffects();
+  startSpinSound();
 
   const chosenIndex = pickWeighted(currentWeights);
   const chosenTier = TIERS[chosenIndex];
@@ -175,32 +397,76 @@ function spin() {
   const segmentAngle = (segmentCenter / 100) * 360;
 
   // Несколько полных оборотов + доворот до нужного сегмента.
-  const baseTurns = 5 + Math.floor(Math.random() * 3);
-  const targetRotation = baseTurns * 360 + (360 - segmentAngle);
-  rotation += targetRotation;
+  // Целевой угол (360 - segmentAngle) — абсолютный, поэтому учитываем текущий
+  // поворот колеса по модулю 360, иначе ошибка накапливается с каждым спином.
+  const currentRotation = ((rotation % 360) + 360) % 360;
+  const wantedRotation = (360 - segmentAngle) % 360;
+  const alignRotation = (wantedRotation - currentRotation + 360) % 360;
 
+  // Число оборотов растёт вместе с длительностью, поэтому скорость вращения
+  // остаётся примерно одинаковой и на 2, и на 60 секундах.
   const duration = currentSpinDuration();
-  wheel.style.transition = `transform ${duration}s cubic-bezier(0.12, 0.75, 0.08, 1)`;
-  wheel.style.transform = `rotate(${rotation}deg)`;
+  const turns = Math.max(5, Math.round(SPIN_TURNS_PER_SECOND * duration));
+  prepareSpinEase(duration, turns);
+  const startRotation = rotation;
+  const totalDistance = turns * 360 + alignRotation;
+  const endRotation = startRotation + totalDistance;
+
+  wheel.style.transition = 'none';
+  wheel.style.transform = `rotate(${startRotation}deg)`;
 
   let finished = false;
-  const onEnd = () => {
+  let frameId = null;
+  let fallbackId = null;
+
+  const finish = () => {
     if (finished) return;
     finished = true;
-    wheel.removeEventListener('transitionend', onEnd);
+    if (frameId) cancelAnimationFrame(frameId);
+    if (fallbackId) clearTimeout(fallbackId);
+
+    rotation = endRotation;
+    wheel.style.transform = `rotate(${rotation}deg)`;
     spinning = false;
     spinBtn.disabled = false;
+
+    stopSpinSound();
+    playWinSound();
+    wheel.classList.add('is-winner');
+    animateWinner(currentWeights, chosenIndex);
+    launchConfetti();
+
     rouletteResult.textContent = `Выпало: ${chosenTier.label} мута`;
     rouletteResult.className = 'roulette-result is-win';
     rouletteResult.style.setProperty('--win-color', chosenTier.color);
   };
-  wheel.addEventListener('transitionend', onEnd);
-  setTimeout(onEnd, duration * 1000 + 300);
+
+  const startTime = performance.now();
+  const step = (now) => {
+    if (finished) return;
+    const progress = Math.min(1, (now - startTime) / (duration * 1000));
+    rotation = startRotation + totalDistance * easeSpin(progress);
+    wheel.style.transform = `rotate(${rotation}deg)`;
+    if (progress < 1) {
+      frameId = requestAnimationFrame(step);
+    } else {
+      finish();
+    }
+  };
+
+  frameId = requestAnimationFrame(step);
+  // Страховка, если вкладка была в фоне и requestAnimationFrame замер.
+  fallbackId = setTimeout(finish, duration * 1000 + 600);
 }
 
 function showResult(raw) {
+  if (spinning) return;
+
   const res = window.ChatChecker.checkMessage(raw);
   const verdict = window.ChatChecker.VERDICTS[res.status] || window.ChatChecker.VERDICTS.empty;
+
+  stopSpinSound();
+  resetWheelEffects();
 
   verdictCard.hidden = false;
   verdictCard.dataset.status = res.status;
